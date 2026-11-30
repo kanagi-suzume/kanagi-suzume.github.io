@@ -1,4 +1,5 @@
 import { encodeFastVideo } from './fast-export.js';
+import { readRecordedAac } from './recorded-aac.js';
 
 const canvas = document.querySelector('#art');
 const ctx = canvas.getContext('2d');
@@ -386,10 +387,14 @@ async function exportVideo(current, audioBlob) {
     }
     current.total = buffer.duration * 1000;
     try {
+      const recordedAac = await readRecordedAac(audioBlob).catch(error => {
+        console.debug("Recorded AAC could not be reused", error);
+        return null;
+      });
       const fastVideo = await encodeFastVideo(canvas, buffer,
         elapsed => draw(elapsed, levels, current.total), progress => {
           record.textContent = '動画を作成中… ' + Math.floor(progress * 100) + '%';
-        });
+        }, recordedAac);
       if (fastVideo && await containsAudio(current.audio, fastVideo) !== false) {
         showVideo(current, fastVideo);
         return;
