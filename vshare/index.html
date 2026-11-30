@@ -23,7 +23,13 @@
     <button id="record" type="button">録音を開始</button>
     <fieldset id="themes">
       <legend>色のテンプレート</legend>
-      <div id="theme-options"></div>
+      <div id="theme-options">
+        <label id="custom-theme">
+          <input id="custom-color" type="color" value="#47336a" aria-label="カスタムのメインカラー">
+          <span class="swatch" id="custom-swatch"></span>
+          カスタム
+        </label>
+      </div>
     </fieldset>
     <div id="result" hidden>
       <p id="playback-time" aria-label="再生位置と動画の長さ">00:00 / 00:00</p>
@@ -31,10 +37,6 @@
       <button id="reset" type="button">録音画面に戻る</button>
     </div>
     <p id="status" role="status"></p>
-    <details id="audio-check" hidden>
-      <summary>元の録音を確認</summary>
-      <audio id="original-audio" controls preload="none"></audio>
-    </details>
   </main>
 </body>
 </html>

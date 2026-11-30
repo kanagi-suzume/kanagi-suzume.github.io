@@ -11,13 +11,13 @@ const preview = document.querySelector('#preview');
 const result = document.querySelector('#result');
 const playbackTime = document.querySelector('#playback-time');
 const share = document.querySelector('#share');
-const audioCheck = document.querySelector('#audio-check');
-const originalAudio = document.querySelector('#original-audio');
 const status = document.querySelector('#status');
 const hint = document.querySelector('#hint');
 const iconKey = 'vshare.icon';
 const themes = document.querySelector('#themes');
 const themeOptions = document.querySelector('#theme-options');
+const customOption = document.querySelector('#custom-theme');
+const customColor = document.querySelector('#custom-color');
 const waveformWidth = 720;
 const barCount = 144;
 const palettes = {
@@ -26,7 +26,6 @@ const palettes = {
   red:    ['赤系',     '#902e45', '#3a1423', '#ac4459', '#ffdde2'],
   pink:   ['ピンク系', '#ffc4d9', '#e794b7', '#ffdae7', '#552039'],
   blue:   ['青系',     '#305bb0', '#13254b', '#3e6ec6', '#e0edff'],
-  sky:    ['水色系',   '#c0f3ff', '#77cde7', '#e0faff', '#124050'],
   yellow: ['黄色系',   '#fff3b1', '#e8c764', '#fff3c6', '#493710'],
   orange: ['オレンジ系', '#ffc480', '#ec9256', '#ffdfbe', '#542b17'],
   green:  ['緑系',     '#3d785d', '#183d30', '#46886a', '#deffeb'],
@@ -36,8 +35,22 @@ const palettes = {
 let palette;
 let background;
 
+function customPalette(color) {
+  const rgb = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+  const luminance = rgb.map(value => {
+    const component = value / 255;
+    return component <= 0.04045 ? component / 12.92 : ((component + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const light = luminance >= 0.179;
+  const shade = amount => "rgb(" + rgb.map(value =>
+    Math.round(value + ((light ? 255 : 0) - value) * amount)).join(", ") + ")";
+  return ['カスタム', color, shade(0.28), shade(0.17), light ? '#000000' : '#ffffff'];
+}
+
 function setTheme(name) {
-  palette = palettes[name];
+  const isCustom = name === 'custom';
+  palette = isCustom ? customPalette(customColor.value) : palettes[name];
+  customOption.classList.toggle('selected', isCustom);
   background = ctx.createRadialGradient(540, 470, 75, 540, 470, 760);
   background.addColorStop(0, palette[1]);
   background.addColorStop(1, palette[2]);
@@ -48,7 +61,9 @@ function setupThemes() {
   let selected = 'purple';
   try {
     const saved = localStorage.getItem('vshare.theme');
-    if (Object.hasOwn(palettes, saved)) selected = saved;
+    if (saved === 'custom' || Object.hasOwn(palettes, saved)) selected = saved;
+    const color = localStorage.getItem('vshare.customColor');
+    if (/^#[0-9a-f]{6}$/i.test(color ?? "")) customColor.value = color;
   } catch { /* The selector still works without storage. */ }
 
   for (const [name, [label, color, shadow]] of Object.entries(palettes)) {
@@ -62,14 +77,31 @@ function setupThemes() {
     swatch.className = 'swatch';
     swatch.style.setProperty('--swatch', 'linear-gradient(135deg, ' + color + ', ' + shadow + ')');
     option.append(input, swatch, label);
-    themeOptions.append(option);
+    themeOptions.insertBefore(option, customOption);
+  }
+  function select(name) {
+    setTheme(name);
+    try {
+      localStorage.setItem('vshare.theme', name);
+    } catch { /* The current selection is still applied. */ }
   }
   themeOptions.addEventListener('change', event => {
-    setTheme(event.target.value);
-    try {
-      localStorage.setItem('vshare.theme', event.target.value);
-    } catch { /* The current selection is still applied. */ }
+    if (event.target.name === 'color-theme') select(event.target.value);
   });
+  function selectCustom() {
+    const previous = themeOptions.querySelector('input[type=radio]:checked');
+    if (previous) previous.checked = false;
+    select('custom');
+  }
+  customColor.addEventListener('click', selectCustom);
+  function updateCustomColor() {
+    selectCustom();
+    try {
+      localStorage.setItem('vshare.customColor', customColor.value);
+    } catch { /* The current color is still applied. */ }
+  }
+  customColor.addEventListener('input', updateCustomColor);
+  customColor.addEventListener('change', updateCustomColor);
   setTheme(selected);
 }
 
@@ -79,7 +111,6 @@ let busy = false;
 let videoUrl;
 let shareFile;
 let videoFilename;
-let originalAudioUrl;
 const playbackSession = {};
 let recordedDurationMs = 0;
 
@@ -362,35 +393,21 @@ share.addEventListener('click', async () => {
   link.remove();
 });
 
-function clearOriginalAudio() {
-  if (originalAudioUrl) {
-    originalAudio.pause();
-    originalAudio.removeAttribute('src');
-    originalAudio.load();
-    URL.revokeObjectURL(originalAudioUrl);
-    originalAudioUrl = undefined;
-  }
-  audioCheck.open = false;
-  audioCheck.hidden = true;
+function resetPlaybackSession() {
   if (playbackSession.initialAudioSession !== undefined) {
     setAudioSession(playbackSession, playbackSession.initialAudioSession);
     delete playbackSession.initialAudioSession;
   }
 }
 
-originalAudio.addEventListener('play', () => {
-  preview.pause();
-  setAudioSession(playbackSession, 'playback');
-});
 preview.addEventListener('play', () => {
-  originalAudio.pause();
   setAudioSession(playbackSession, 'playback');
 });
 
 function showVideo(current, blob) {
   finish(current, current.interrupted
     ? '録音が中断されました。録音できた分を保存できます。'
-    : 'MP4動画を保存できます。');
+    : '');
   recordedDurationMs = current.total;
   videoUrl = URL.createObjectURL(blob);
   preview.muted = false;
@@ -404,9 +421,6 @@ function showVideo(current, blob) {
 
 async function exportVideo(current, audioBlob) {
   current.exporting = true;
-  originalAudioUrl = URL.createObjectURL(audioBlob);
-  originalAudio.src = originalAudioUrl;
-  audioCheck.hidden = false;
   record.disabled = true;
   delete record.dataset.active;
   record.textContent = '動画を作成中…';
@@ -516,7 +530,7 @@ async function begin() {
     return;
   }
 
-  clearOriginalAudio();
+  resetPlaybackSession();
   busy = true;
   themes.disabled = true;
   photo.disabled = record.disabled = true;
@@ -570,7 +584,7 @@ document.querySelector('#reset').addEventListener('click', () => {
   videoUrl = undefined;
   shareFile = undefined;
   videoFilename = undefined;
-  clearOriginalAudio();
+  resetPlaybackSession();
   recordedDurationMs = 0;
   updatePlaybackTime();
   preview.hidden = result.hidden = true;
