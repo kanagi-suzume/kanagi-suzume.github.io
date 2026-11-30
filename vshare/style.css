@@ -21,6 +21,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #reset { margin-top: 8px; background: #302940; color: #faf7ff; }
 p { margin: 12px 0; color: #d4cbe5; font-size: .875rem; }
 #status { min-height: 1.5em; }
+footer { width: min(100%, 460px); margin-inline: auto; padding: 0 20px 24px; text-align: center; }
+footer p { margin: 4px 0; }
+footer a { color: #d7baff; }
 
 #themes { border: 0; margin: 20px 0 0; padding: 0; min-inline-size: 0; }
 #themes legend { margin-bottom: 8px; color: #d4cbe5; font-size: .875rem; }

@@ -198,8 +198,8 @@ function draw(elapsed = 0, levels, total) {
   ctx.lineWidth = 6;
   ctx.strokeStyle = '#14121e';
   ctx.fillStyle = '#ffffff';
-  ctx.strokeText('vshare', 1044, 1038);
-  ctx.fillText('vshare', 1044, 1038);
+  ctx.strokeText('VShare', 1044, 1038);
+  ctx.fillText('VShare', 1044, 1038);
   ctx.restore();
 }
 
