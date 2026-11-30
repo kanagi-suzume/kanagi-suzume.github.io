@@ -27,11 +27,14 @@
     </fieldset>
     <div id="result" hidden>
       <p id="playback-time" aria-label="再生位置と動画の長さ">00:00 / 00:00</p>
-      <button id="share" type="button" hidden>写真に保存・共有</button>
-      <a id="download">ファイルにダウンロード</a>
+      <button id="share" type="button">動画をダウンロード</button>
       <button id="reset" type="button">録音画面に戻る</button>
     </div>
     <p id="status" role="status"></p>
+    <details id="audio-check" hidden>
+      <summary>元の録音を確認</summary>
+      <audio id="original-audio" controls preload="none"></audio>
+    </details>
   </main>
 </body>
 </html>

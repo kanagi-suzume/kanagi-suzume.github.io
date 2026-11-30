@@ -13,8 +13,8 @@ button:disabled { cursor: default; }
 button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 #photo { position: absolute; width: 29%; aspect-ratio: 1; top: 40.185%; left: 50%; transform: translate(-50%, -50%); background: transparent; border: 0; border-radius: 50%; }
 #photo:hover:not(:disabled) { box-shadow: inset 0 0 0 2px #fff9; }
-#record, #share, #download, #reset { width: 100%; min-height: 48px; padding: 12px; border-radius: 14px; border: 0; text-align: center; display: block; }
-#record, #share, #download { background: #d7baff; color: #211234; text-decoration: none; }
+#record, #share, #reset { width: 100%; min-height: 48px; padding: 12px; border-radius: 14px; border: 0; text-align: center; display: block; }
+#record, #share { background: #d7baff; color: #211234; text-decoration: none; }
 #share { margin-bottom: 8px; }
 #record[data-active] { background: #ffb4c6; color: #471024; }
 #record:disabled { opacity: .6; }
@@ -34,3 +34,6 @@ p { margin: 12px 0; color: #d4cbe5; font-size: .875rem; }
 .swatch { width: 22px; height: 22px; border-radius: 50%; background: var(--swatch); border: 1px solid #fff7; }
 
 #playback-time { text-align: center; font: 600 1rem ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+#audio-check { color: #d4cbe5; font-size: .875rem; }
+#original-audio { width: 100%; margin-top: 8px; }

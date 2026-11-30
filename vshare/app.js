@@ -1,5 +1,6 @@
 import { encodeFastVideo } from './fast-export.js';
 import { readRecordedAac } from './recorded-aac.js';
+import { hasMp4AudioTrack } from './mp4.js';
 
 const canvas = document.querySelector('#art');
 const ctx = canvas.getContext('2d');
@@ -9,8 +10,9 @@ const record = document.querySelector('#record');
 const preview = document.querySelector('#preview');
 const result = document.querySelector('#result');
 const playbackTime = document.querySelector('#playback-time');
-const download = document.querySelector('#download');
 const share = document.querySelector('#share');
+const audioCheck = document.querySelector('#audio-check');
+const originalAudio = document.querySelector('#original-audio');
 const status = document.querySelector('#status');
 const hint = document.querySelector('#hint');
 const iconKey = 'vshare.icon';
@@ -76,6 +78,9 @@ let session;
 let busy = false;
 let videoUrl;
 let shareFile;
+let videoFilename;
+let originalAudioUrl;
+const playbackSession = {};
 let recordedDurationMs = 0;
 
 function formatTime(ms) {
@@ -254,7 +259,9 @@ function setAudioSession(current, type) {
 async function containsAudio(context, blob) {
   let decoded;
   try {
-    decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    const buffer = await blob.arrayBuffer();
+    if (!hasMp4AudioTrack(buffer)) return false;
+    decoded = await context.decodeAudioData(buffer);
   } catch {
     // Some browsers cannot decode an MP4 video through Web Audio.
     return undefined;
@@ -332,22 +339,52 @@ function attachRecordingHandlers(current, recorder, mimeType, onComplete) {
 
 function prepareShare(blob, filename) {
   shareFile = undefined;
-  share.hidden = true;
   if (!navigator.share || !navigator.canShare) return;
   const file = new File([blob], filename, { type: "video/mp4" });
-  if (navigator.canShare({ files: [file] })) {
-    shareFile = file;
-    share.hidden = false;
-  }
+  if (navigator.canShare({ files: [file] })) shareFile = file;
 }
 
 share.addEventListener('click', async () => {
-  if (!shareFile) return;
-  try {
-    await navigator.share({ files: [shareFile] });
-  } catch (error) {
-    if (error.name !== 'AbortError') status.textContent = '共有できませんでした。動画をダウンロードして保存してください。';
+  if (!videoUrl) return;
+  if (shareFile) {
+    try {
+      await navigator.share({ files: [shareFile] });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
   }
+  const link = document.createElement('a');
+  link.href = videoUrl;
+  link.download = videoFilename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+});
+
+function clearOriginalAudio() {
+  if (originalAudioUrl) {
+    originalAudio.pause();
+    originalAudio.removeAttribute('src');
+    originalAudio.load();
+    URL.revokeObjectURL(originalAudioUrl);
+    originalAudioUrl = undefined;
+  }
+  audioCheck.open = false;
+  audioCheck.hidden = true;
+  if (playbackSession.initialAudioSession !== undefined) {
+    setAudioSession(playbackSession, playbackSession.initialAudioSession);
+    delete playbackSession.initialAudioSession;
+  }
+}
+
+originalAudio.addEventListener('play', () => {
+  preview.pause();
+  setAudioSession(playbackSession, 'playback');
+});
+preview.addEventListener('play', () => {
+  originalAudio.pause();
+  setAudioSession(playbackSession, 'playback');
 });
 
 function showVideo(current, blob) {
@@ -357,9 +394,9 @@ function showVideo(current, blob) {
   recordedDurationMs = current.total;
   videoUrl = URL.createObjectURL(blob);
   preview.muted = false;
-  preview.src = download.href = videoUrl;
-  download.download = 'vshare-' + new Date().toISOString().replace(/[:.]/g, '-') + '.mp4';
-  prepareShare(blob, download.download);
+  preview.src = videoUrl;
+  videoFilename = 'vshare-' + new Date().toISOString().replace(/[:.]/g, '-') + '.mp4';
+  prepareShare(blob, videoFilename);
   updatePlaybackTime();
   preview.hidden = result.hidden = false;
   photo.hidden = record.hidden = hint.hidden = themes.hidden = true;
@@ -367,6 +404,9 @@ function showVideo(current, blob) {
 
 async function exportVideo(current, audioBlob) {
   current.exporting = true;
+  originalAudioUrl = URL.createObjectURL(audioBlob);
+  originalAudio.src = originalAudioUrl;
+  audioCheck.hidden = false;
   record.disabled = true;
   delete record.dataset.active;
   record.textContent = '動画を作成中…';
@@ -391,13 +431,20 @@ async function exportVideo(current, audioBlob) {
         console.debug("Recorded AAC could not be reused", error);
         return null;
       });
-      const fastVideo = await encodeFastVideo(canvas, buffer,
-        elapsed => draw(elapsed, levels, current.total), progress => {
-          record.textContent = '動画を作成中… ' + Math.floor(progress * 100) + '%';
-        }, recordedAac);
-      if (fastVideo && await containsAudio(current.audio, fastVideo) !== false) {
-        showVideo(current, fastVideo);
-        return;
+      const audioOptions = recordedAac ? [recordedAac, null] : [null];
+      for (const audio of audioOptions) {
+        try {
+          const fastVideo = await encodeFastVideo(canvas, buffer,
+            elapsed => draw(elapsed, levels, current.total), progress => {
+              record.textContent = '動画を作成中… ' + Math.floor(progress * 100) + '%';
+            }, audio);
+          if (fastVideo && await containsAudio(current.audio, fastVideo) !== false) {
+            showVideo(current, fastVideo);
+            return;
+          }
+        } catch (error) {
+          console.warn('Fast video export failed', error);
+        }
       }
     } catch (error) {
       console.warn('Fast video export failed', error);
@@ -469,6 +516,7 @@ async function begin() {
     return;
   }
 
+  clearOriginalAudio();
   busy = true;
   themes.disabled = true;
   photo.disabled = record.disabled = true;
@@ -518,11 +566,11 @@ document.querySelector('#reset').addEventListener('click', () => {
   preview.pause();
   preview.removeAttribute('src');
   preview.load();
-  download.removeAttribute('href');
   URL.revokeObjectURL(videoUrl);
   videoUrl = undefined;
   shareFile = undefined;
-  share.hidden = true;
+  videoFilename = undefined;
+  clearOriginalAudio();
   recordedDurationMs = 0;
   updatePlaybackTime();
   preview.hidden = result.hidden = true;

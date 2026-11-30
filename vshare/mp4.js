@@ -108,3 +108,30 @@ export function muxMP4(video, audio, { width, height, channels, durationUs, avcD
   return new Blob([ftyp, u32(mdatSize), ascii('mdat'), ...videoParts, ...audioParts, moov], { type: 'video/mp4' });
 }
 
+
+export function hasMp4AudioTrack(buffer) {
+  const data = new DataView(buffer);
+  const readBoxes = (from, to, predicate) => {
+    for (let pos = from; pos + 8 <= to;) {
+      let size = data.getUint32(pos);
+      const type = data.getUint32(pos + 4);
+      let header = 8;
+      if (size === 1) {
+        if (pos + 16 > to) return false;
+        size = Number(data.getBigUint64(pos + 8));
+        header = 16;
+      } else if (size === 0) {
+        size = to - pos;
+      }
+      if (size < header || pos + size > to) return false;
+      if (predicate(type, pos + header, pos + size)) return true;
+      pos += size;
+    }
+    return false;
+  };
+  return readBoxes(0, data.byteLength, (type, start, end) => type === 0x6d6f6f76 && // moov
+    readBoxes(start, end, (type, start, end) => type === 0x7472616b && // trak
+      readBoxes(start, end, (type, start, end) => type === 0x6d646961 && // mdia
+        readBoxes(start, end, (type, start, end) => type === 0x68646c72 && // hdlr
+          end - start >= 12 && data.getUint32(start + 8) === 0x736f756e)))); // soun
+}
