@@ -1,4 +1,4 @@
-const cacheName = 'vshare-v8';
+const cacheName = 'vshare-v9';
 const assets = ['./', './index.html', './style.css', './app.js', './fast-export.js', './mp4.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 

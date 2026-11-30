@@ -13,8 +13,9 @@ button:disabled { cursor: default; }
 button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 #photo { position: absolute; width: 29%; aspect-ratio: 1; top: 40.185%; left: 50%; transform: translate(-50%, -50%); background: transparent; border: 0; border-radius: 50%; }
 #photo:hover:not(:disabled) { box-shadow: inset 0 0 0 2px #fff9; }
-#record, #download, #reset { width: 100%; min-height: 48px; padding: 12px; border-radius: 14px; border: 0; text-align: center; display: block; }
-#record, #download { background: #d7baff; color: #211234; text-decoration: none; }
+#record, #share, #download, #reset { width: 100%; min-height: 48px; padding: 12px; border-radius: 14px; border: 0; text-align: center; display: block; }
+#record, #share, #download { background: #d7baff; color: #211234; text-decoration: none; }
+#share { margin-bottom: 8px; }
 #record[data-active] { background: #ffb4c6; color: #471024; }
 #record:disabled { opacity: .6; }
 #reset { margin-top: 8px; background: #302940; color: #faf7ff; }

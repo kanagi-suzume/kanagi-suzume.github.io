@@ -9,6 +9,7 @@ const preview = document.querySelector('#preview');
 const result = document.querySelector('#result');
 const playbackTime = document.querySelector('#playback-time');
 const download = document.querySelector('#download');
+const share = document.querySelector('#share');
 const status = document.querySelector('#status');
 const hint = document.querySelector('#hint');
 const iconKey = 'vshare.icon';
@@ -73,6 +74,7 @@ let icon;
 let session;
 let busy = false;
 let videoUrl;
+let shareFile;
 let recordedDurationMs = 0;
 
 function formatTime(ms) {
@@ -237,6 +239,32 @@ function animate(current) {
   current.frame = requestAnimationFrame(() => animate(current));
 }
 
+function setAudioSession(current, type) {
+  const audioSession = navigator.audioSession;
+  if (!audioSession) return;
+  try {
+    current.initialAudioSession ??= audioSession.type;
+    audioSession.type = type;
+  } catch (error) {
+    console.debug('Audio session mode unavailable', error);
+  }
+}
+
+async function containsAudio(context, blob) {
+  let decoded;
+  try {
+    decoded = await context.decodeAudioData(await blob.arrayBuffer());
+  } catch {
+    // Some browsers cannot decode an MP4 video through Web Audio.
+    return undefined;
+  }
+  const peaks = new Float32Array(barCount);
+  for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+    readPeaks(decoded.getChannelData(channel), peaks);
+  }
+  return peaks.some(peak => peak > 0.001);
+}
+
 function finish(current, message) {
   if (session !== current) return;
   session = undefined;
@@ -244,6 +272,8 @@ function finish(current, message) {
   clearTimeout(current.exportTimer);
   current.mic?.getTracks().forEach(track => track.stop());
   current.video?.getTracks().forEach(track => track.stop());
+  current.exportAudio?.getTracks().forEach(track => track.stop());
+  if (current.initialAudioSession !== undefined) setAudioSession(current, current.initialAudioSession);
   if (current.audio) void current.audio.close().catch(() => {});
   busy = false;
   delete record.dataset.active;
@@ -256,7 +286,7 @@ function finish(current, message) {
 }
 
 function startRecording(current, stream, audioOnly, onComplete) {
-  const formats = audioOnly ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', ''] : [
+  const formats = audioOnly ? ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', ''] : [
     'video/mp4;codecs=avc1.420028,mp4a.40.2',
     'video/mp4;codecs=avc1,mp4a.40.2',
     'video/mp4',
@@ -299,14 +329,36 @@ function attachRecordingHandlers(current, recorder, mimeType, onComplete) {
   });
 }
 
+function prepareShare(blob, filename) {
+  shareFile = undefined;
+  share.hidden = true;
+  if (!navigator.share || !navigator.canShare) return;
+  const file = new File([blob], filename, { type: "video/mp4" });
+  if (navigator.canShare({ files: [file] })) {
+    shareFile = file;
+    share.hidden = false;
+  }
+}
+
+share.addEventListener('click', async () => {
+  if (!shareFile) return;
+  try {
+    await navigator.share({ files: [shareFile] });
+  } catch (error) {
+    if (error.name !== 'AbortError') status.textContent = '共有できませんでした。動画をダウンロードして保存してください。';
+  }
+});
+
 function showVideo(current, blob) {
   finish(current, current.interrupted
     ? '録音が中断されました。録音できた分を保存できます。'
     : 'MP4動画を保存できます。');
   recordedDurationMs = current.total;
   videoUrl = URL.createObjectURL(blob);
+  preview.muted = false;
   preview.src = download.href = videoUrl;
   download.download = 'vshare-' + new Date().toISOString().replace(/[:.]/g, '-') + '.mp4';
+  prepareShare(blob, download.download);
   updatePlaybackTime();
   preview.hidden = result.hidden = false;
   photo.hidden = record.hidden = hint.hidden = themes.hidden = true;
@@ -320,6 +372,7 @@ async function exportVideo(current, audioBlob) {
   status.textContent = '動画の作成中は、この画面を開いたままにしてください。';
   cancelAnimationFrame(current.frame);
   current.mic.getTracks().forEach(track => track.stop());
+  setAudioSession(current, 'playback');
   try {
     const buffer = await current.audio.decodeAudioData(await audioBlob.arrayBuffer());
     if (!buffer.length) throw new Error("Empty audio");
@@ -327,13 +380,17 @@ async function exportVideo(current, audioBlob) {
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
       readPeaks(buffer.getChannelData(channel), levels);
     }
+    if (!levels.some(peak => peak > 0.001)) {
+      finish(current, 'マイクの音声を検出できませんでした。録音中に波形が動くか確認してください。');
+      return;
+    }
     current.total = buffer.duration * 1000;
     try {
       const fastVideo = await encodeFastVideo(canvas, buffer,
         elapsed => draw(elapsed, levels, current.total), progress => {
           record.textContent = '動画を作成中… ' + Math.floor(progress * 100) + '%';
         });
-      if (fastVideo) {
+      if (fastVideo && await containsAudio(current.audio, fastVideo) !== false) {
         showVideo(current, fastVideo);
         return;
       }
@@ -347,14 +404,26 @@ async function exportVideo(current, audioBlob) {
     source.buffer = buffer;
     const destination = current.audio.createMediaStreamDestination();
     source.connect(destination);
+    // Keep the graph active on WebKit without playing the recording through the speaker.
+    const mutedOutput = current.audio.createGain();
+    mutedOutput.gain.value = 0;
+    source.connect(mutedOutput).connect(current.audio.destination);
+    current.exportAudio = destination.stream;
     draw(0, levels, current.total);
     current.video = canvas.captureStream(30);
     const stream = new MediaStream([...current.video.getVideoTracks(), ...destination.stream.getAudioTracks()]);
-    startRecording(current, stream, false, showVideo);
+    startRecording(current, stream, false, async (active, blob) => {
+      status.textContent = '動画の音声を確認しています…';
+      if (await containsAudio(active.audio, blob) === false) {
+        finish(active, '動画に音声を入れられませんでした。Safariでページを開き直してお試しください。');
+        return;
+      }
+      if (session === active) showVideo(active, blob);
+    });
 
-    const started = current.audio.currentTime;
+    let started;
     function render() {
-      const elapsed = Math.min(current.total, (current.audio.currentTime - started) * 1000);
+      const elapsed = Math.max(0, Math.min(current.total, (current.audio.currentTime - started) * 1000));
       draw(elapsed, levels, current.total);
       current.frame = requestAnimationFrame(render);
     }
@@ -367,8 +436,12 @@ async function exportVideo(current, audioBlob) {
         if (session === current && current.recorder.state === 'recording') current.recorder.stop();
       }, 40);
     };
-    source.start(started);
-    render();
+    current.recorder.addEventListener('start', () => {
+      if (session !== current) return;
+      started = current.audio.currentTime + 0.04;
+      source.start(started);
+      render();
+    }, { once: true });
   } catch {
     if (current.recorder?.state === 'recording') current.recorder.stop();
     finish(current, 'このブラウザではMP4動画を作成できませんでした。');
@@ -398,6 +471,7 @@ async function begin() {
   const current = {};
   session = current;
   try {
+    setAudioSession(current, 'play-and-record');
     const Audio = window.AudioContext || window.webkitAudioContext;
     current.audio = new Audio();
     const audioReady = current.audio.resume();
@@ -442,6 +516,8 @@ document.querySelector('#reset').addEventListener('click', () => {
   download.removeAttribute('href');
   URL.revokeObjectURL(videoUrl);
   videoUrl = undefined;
+  shareFile = undefined;
+  share.hidden = true;
   recordedDurationMs = 0;
   updatePlaybackTime();
   preview.hidden = result.hidden = true;
