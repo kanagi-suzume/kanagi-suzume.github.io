@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ULTカットインプレイヤー 色設定</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 "Segoe UI",Meiryo,sans-serif;background:#131019;color:#f5f1fa}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:1080px;margin:auto;padding:clamp(20px,5vw,64px) 20px}
+h1{font-size:clamp(24px,4vw,36px);margin:0 0 24px}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;align-items:start}
+.panel{background:#201a29;border:1px solid #41354e;border-radius:16px;padding:20px}
+fieldset{border:0;padding:0;margin:20px 0;min-width:0}
+legend{font-weight:700;margin-bottom:8px}
+.row{display:grid;grid-template-columns:1fr 42px 90px;gap:8px;align-items:center;margin:8px 0}
+input,button{font:inherit;border:1px solid #544662;border-radius:8px;background:#16101e;color:inherit}
+input[type=text]{width:100%;padding:8px}
+input[type=color]{width:42px;height:40px;padding:3px;cursor:pointer}
+.hex{font-family:Consolas,monospace}
+.hex[aria-invalid=true]{border-color:#ff8999}
+button{padding:9px 12px;cursor:pointer}
+button[type=submit]{background:#ccb0ff;color:#1f1233;border-color:transparent;font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+canvas{width:100%;height:auto;display:block;border:1px solid #41354e;border-radius:10px}
+.preview h2{font-size:16px;margin:0 0 12px}
+#status{font-size:14px;color:#ddd0ec;margin:8px 0 0}
+#status:empty{display:none}
+@media(max-width:730px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>ULTカットインプレイヤー 色設定</h1>
+<div class="layout">
+<form id="settings" class="panel">
+<label for="customer">お名前</label>
+<input id="customer" type="text" placeholder="奏凪すずめ" maxlength="80">
+<fieldset><legend>配色</legend><small>BASEを変えると残りの3色を提案します。各色は個別に調整できます。</small><div id="colors"></div></fieldset>
+<div class="actions"><button type="submit" id="save">PNGを保存</button><button type="button" id="reset">初期色に戻す</button></div>
+<p id="status" role="status"></p>
+</form>
+<section class="panel preview"><h2>PNGプレビュー</h2><canvas id="preview" width="1120" height="425" role="img" aria-label="4色の色見本"></canvas></section>
+</div>
+</main>
+<script>
+const colors = [
+  {name:'BASE', initial:'#E64009'},
+  {name:'DARK', initial:'#8F1806'},
+  {name:'GOLD', initial:'#FF9C29'},
+  {name:'Highlight', initial:'#FFE8B0'}
+];
+const form = document.querySelector('#settings');
+const customer = document.querySelector('#customer');
+const status = document.querySelector('#status');
+const save = document.querySelector('#save');
+const canvas = document.querySelector('#preview');
+const ctx = canvas.getContext('2d');
+const normalize = input => {
+  const value = input.trim().replace(/^[#＃]/, '');
+  return /^[0-9a-f]{6}$/i.test(value) ? '#' + value.toUpperCase() : null;
+};
+function hexToHsl(hex) {
+  const [r, g, b] = hex.slice(1).match(/../g).map(part => parseInt(part, 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  const light = (max + min) / 2;
+  if (!delta) return [0, 0, light];
+  const hue = max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  return [(hue * 60 + 360) % 360, delta / (1 - Math.abs(2 * light - 1)), light];
+}
+function hslToHex(hue, saturation, light) {
+  const chroma = (1 - Math.abs(2 * light - 1)) * saturation;
+  const sector = ((hue % 360) + 360) % 360 / 60;
+  const middle = chroma * (1 - Math.abs(sector % 2 - 1));
+  const rgb = [[chroma,middle,0],[middle,chroma,0],[0,chroma,middle],
+    [0,middle,chroma],[middle,0,chroma],[chroma,0,middle]][Math.floor(sector)];
+  return '#' + rgb.map(channel => Math.round((channel + light - chroma / 2) * 255)
+    .toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+let lastBase = colors[0].initial;
+function updatePalette() {
+  const base = normalize(fields[0].hex.value);
+  if (!base || base === lastBase) return;
+  lastBase = base;
+  const [hue, saturation, light] = hexToHsl(base);
+  const [referenceHue, referenceSat, referenceLight] = hexToHsl(colors[0].initial);
+  for (const {hex, initial} of fields.slice(1)) {
+    const [targetHue, targetSat, targetLight] = hexToHsl(initial);
+    const nextLight = targetLight < referenceLight
+      ? Math.min(.58, light * (targetLight / referenceLight))
+      : Math.max(.32, light + (1 - light) * ((targetLight - referenceLight) / (1 - referenceLight)));
+    hex.value = hslToHex(hue + targetHue - referenceHue,
+      Math.min(1, saturation * targetSat / referenceSat), nextLight);
+  }
+}
+const fields = colors.map(({name, initial}, index) => {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<label for="hex-${index}">${name}</label>
+    <input type="color" aria-label="${name} カラーピッカー" value="${initial}">
+    <input type="text" class="hex" id="hex-${index}" spellcheck="false" value="${initial}">`;
+  document.querySelector('#colors').append(row);
+  const [picker, hex] = row.querySelectorAll('input');
+  picker.addEventListener('input', () => {
+    hex.value = picker.value.toUpperCase();
+    if (index === 0) updatePalette();
+    refresh();
+  });
+  hex.addEventListener('input', () => {
+    if (index === 0) updatePalette();
+    refresh();
+  });
+  hex.addEventListener('blur', () => {
+    const value = normalize(hex.value);
+    if (value) hex.value = value;
+  });
+  return {name, initial, picker, hex};
+});
+function refresh() {
+  let valid = true;
+  for (const {picker, hex} of fields) {
+    const value = normalize(hex.value);
+    hex.setAttribute('aria-invalid', String(!value));
+    if (value) picker.value = value;
+    else valid = false;
+  }
+  save.disabled = !valid;
+  status.textContent = valid ? '' : 'HEXは6桁で入力してください（例 #6833B5）。';
+  draw();
+}
+function draw() {
+  ctx.fillStyle = '#191422';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 38px "Segoe UI", Meiryo, sans-serif';
+  ctx.fillText(customer.value.trim() || 'ULT CUT-IN', 48, 76, 1024);
+  ctx.fillStyle = '#D9CEE7';
+  ctx.font = '22px "Segoe UI", sans-serif';
+  ctx.fillText('After Effects  /  02_SPEED_BAND  /  COLOR_CONTROLS', 48, 114);
+  fields.forEach(({name, picker}, index) => {
+    const x = 48 + index * 260;
+    const value = picker.value.toUpperCase();
+    ctx.fillStyle = value;
+    ctx.fillRect(x, 150, 244, 145);
+    ctx.strokeStyle = '#5A4D68';
+    ctx.strokeRect(x + .5, 150.5, 243, 144);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 22px "Segoe UI", sans-serif';
+    ctx.fillText(name, x, 331);
+    ctx.fillStyle = '#D9CEE7';
+    ctx.font = '25px Consolas, monospace';
+    ctx.fillText(value, x, 370);
+  });
+  canvas.setAttribute('aria-label', fields.map(({name,picker}) => name + ' ' + picker.value.toUpperCase()).join('、'));
+}
+customer.addEventListener('input', draw);
+document.querySelector('#reset').addEventListener('click', () => {
+  lastBase = colors[0].initial;
+  for (const {hex, initial} of fields) hex.value = initial;
+  refresh();
+});
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  if (save.disabled) return;
+  const stem = customer.value.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/g, '');
+  const filename = stem ? stem + '-color-settings.png' : 'color-settings.png';
+  canvas.toBlob(blob => {
+    if (!blob) {
+      status.textContent = 'PNGを作成できませんでした。';
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    status.textContent = filename + ' を出力しました。';
+  }, 'image/png');
+});
+refresh();
+</script>
+</body>
+</html>
+
